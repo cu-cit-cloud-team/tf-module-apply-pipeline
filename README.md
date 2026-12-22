@@ -18,8 +18,8 @@ This module uses automated GitHub releases. To create a new release:
 
 1. Tag your commit with a semantic version:
    ```bash
-   git tag v4.3.0
-   git push origin v4.3.0
+   git tag v4.4.0
+   git push origin v4.4.0
    ```
 
 2. The GitHub Actions workflow will automatically:
@@ -37,6 +37,13 @@ Tag formats supported:
 - More documentation
 
 ## Change Log
+
+### 4.4.0
+- Run the CodeBuild projects on Amazon Linux 2023 build hosts (`host_kernel = "LINUX_KERNEL_6"`).
+- Change the CodeBuild image from `aws/codebuild/amazonlinux2-x86_64-standard:3.0` (Amazon Linux 2) to `aws/codebuild/amazonlinux-x86_64-standard:6.0` (Amazon Linux 2023).
+  - If the target configuration builds Lambda packages, check that the image [includes the runtime versions](https://docs.aws.amazon.com/codebuild/latest/userguide/available-runtimes.html) they need. The defaults include Python 3.14 and Node.js 24. Python 3.8 and earlier, and Python 3.10, are not preinstalled.
+- Add the optional `python_version` variable to select the Python version used by the CodeBuild projects.
+- **Requires `hashicorp/aws` provider v6.54.0 or later** (previously v4.9.0). If your configuration constrains the provider to an earlier version, update the constraint and run `terraform init -upgrade`. Review the AWS provider upgrade guides if this crosses a major version.
 
 ### 4.3.0
 - Add `create_apply_pipeline` variable (default `true`). Set it to `false` to deploy only the drift pipeline, skipping the plan/apply pipeline and the resources that support it.
@@ -152,6 +159,7 @@ Tag formats supported:
 | `github_webhook_enabled` | Whether to run the plan/apply pipeline when commits are made to the target branch. Ignored when `create_apply_pipeline` is `false`. | `bool` | `false` |
 | `drift_cron` | EventBridge schedule expression (UTC) for when drift should be checked. | `string` | `"cron(0 12 * * ? *)"` |
 | `semantic_version` | Semantic version of the configuration using this module. Separates versions of the scripts this module deploys to S3. | `string` | `"v0.0.0"` |
+| `python_version` | Python version used by all CodeBuild projects, e.g., `"3.12"`. Set this to match the Python runtime of any Lambda packages the target configuration builds. The build image default is used when `null`. Versions that are not [preinstalled](https://docs.aws.amazon.com/codebuild/latest/userguide/available-runtimes.html) are [installed during the build](https://docs.aws.amazon.com/codebuild/latest/userguide/runtime-versions.html), which adds to the build time (limited to 10 minutes). | `string` | `null` |
 | `tf_log` | Value of the `TF_LOG` environment variable for Terraform operations, e.g., `"DEBUG"`. Not set when `null`. | `string` | `null` |
 | `log_retention_in_days` | Number of days to retain CodeBuild logs in CloudWatch. | `number` | `90` |
 | `expire_days` | Number of days after which pipeline sources and artifacts in S3 expire. | `number` | `180` |
@@ -171,7 +179,7 @@ Tag formats supported:
 ```
 
 module "apply_pipeline" {
-  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.3.0"
+  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.4.0"
   
   namespace = "tf-example"
   
@@ -204,7 +212,7 @@ Set `create_apply_pipeline = false` and omit `resource_apply_policy_arns`:
 
 ```
 module "drift_pipeline" {
-  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.3.0"
+  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.4.0"
 
   create_apply_pipeline = false
 

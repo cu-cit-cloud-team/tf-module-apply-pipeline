@@ -13,6 +13,10 @@ env:
 phases:
 
   install:
+    %{ if python_version != null }
+    runtime-versions:
+      python: "${python_version}"
+    %{ endif }
     commands:
       - wget --no-verbose https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip
       - unzip terraform_${TERRAFORM_VERSION}_linux_amd64.zip -d /usr/bin

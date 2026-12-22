@@ -66,9 +66,10 @@ resource "aws_codebuild_project" "build-drift" {
 
   environment {
     compute_type                = "BUILD_GENERAL1_SMALL"
-    image                       = "aws/codebuild/amazonlinux2-x86_64-standard:3.0"
+    image                       = "aws/codebuild/amazonlinux-x86_64-standard:6.0" # Amazon Linux 2023
     type                        = "LINUX_CONTAINER"
     image_pull_credentials_type = "CODEBUILD"
+    host_kernel                 = "LINUX_KERNEL_6" # Amazon Linux 2023
   }
 
   source {
@@ -77,6 +78,7 @@ resource "aws_codebuild_project" "build-drift" {
                   "${path.module}/buildspec.check-drift.tmpl.yml",
                   {
                     TERRAFORM_VERSION = var.terraform_version
+                    python_version    = var.python_version
                     RESOURCES_PATH    = var.resources_path
                     tf_log            = var.tf_log
                     SCRIPTS_LOCATION  = "s3://${aws_s3_bucket.codepipeline_bucket.id}/${local.scripts_prefix}/"

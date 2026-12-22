@@ -40,6 +40,12 @@ variable "terraform_version" {
   description = "Terraform version required by the target resources"
 }
 
+variable "python_version" {
+  type        = string
+  description = "Python version used by the CodeBuild projects, e.g., \"3.12\"; the build image default is used when null"
+  default     = null
+}
+
 variable "resources_path" {
   type        = string
   description = "relative path of the target resources in the git repo"
