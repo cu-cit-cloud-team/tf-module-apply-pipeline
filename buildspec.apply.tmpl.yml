@@ -13,11 +13,17 @@ phases:
       - wget --no-verbose https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip
       - unzip terraform_${TERRAFORM_VERSION}_linux_amd64.zip -d /usr/bin
       - cd ${RESOURCES_PATH}
+      # Use the same provider versions that created the plan
+      - PLAN_DIR=$CODEBUILD_SRC_DIR_plan_output/${RESOURCES_PATH}
+      - if [ -f "$PLAN_DIR/.terraform.lock.hcl" ]; then cp "$PLAN_DIR/.terraform.lock.hcl" .; fi
       - terraform init -input=false -no-color 
   build:
     commands:
-      - echo "Plan is located at $CODEBUILD_SRC_DIR_plan_output/plan.out"
-      - terraform apply -auto-approve -input=false -no-color -state=$CODEBUILD_SRC_DIR_plan_output/plan.out
+      # Files generated during the plan, e.g., by terraform-aws-modules/lambda/aws
+      - if [ -d "$PLAN_DIR/builds" ]; then cp -r "$PLAN_DIR/builds" .; fi
+      # Apply the plan that was reviewed in the Approval stage
+      - echo "Applying plan located at $PLAN_DIR/plan.out"
+      - terraform apply -input=false -no-color "$PLAN_DIR/plan.out"
 cache:
   paths:
     - '.terraform/**/*'

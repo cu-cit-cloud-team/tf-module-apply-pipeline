@@ -3,6 +3,15 @@ locals {
   build_project_name_drift = "${local.build_project_name_base}-drift"
   build_project_name_plan  = "${local.build_project_name_base}-plan"
   build_project_name_apply = "${local.build_project_name_base}-apply"
+
+  apply_pipeline_name = "${var.namespace}-apply-pipeline"
+
+  # CodeBuild projects that are monitored for build failures
+  build_project_names = var.create_apply_pipeline ? [
+    local.build_project_name_plan,
+    local.build_project_name_drift,
+    local.build_project_name_apply,
+  ] : [local.build_project_name_drift]
 }
 
 data "aws_caller_identity" "current" {
@@ -54,6 +63,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "drift_expire_policy" {
   }
 
   # Apply pipeline
+  # This rule is kept even when create_apply_pipeline is false so that artifacts
+  # left behind by a previously deployed apply pipeline still expire.
   rule {
     id     = "expire-apply-objects"
     status = "Enabled"
@@ -61,7 +72,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "drift_expire_policy" {
     filter {
       # The "folder" where pipeline sources and artifacts are stored
       # is the first 20 characters of the pipeline name.
-      prefix = substr(aws_codepipeline.apply-pipeline.name, 0, 20)
+      prefix = substr(local.apply_pipeline_name, 0, 20)
     }
 
     expiration {
@@ -191,6 +202,8 @@ EOF
 }
 
 resource "aws_iam_role" "apply-role" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name = "${var.namespace}-apply-role"
   tags = var.global_tags
 
@@ -298,7 +311,7 @@ resource "aws_iam_policy" "build-policy" {
             "iam:GetPolicyVersion"
         ],
         "Resource": ${jsonencode(var.resource_plan_policy_arns)}
-    },
+    }%{ if var.create_apply_pipeline },
     {
         "Sid": "PipelinePolicy",
         "Effect": "Allow",
@@ -306,8 +319,8 @@ resource "aws_iam_policy" "build-policy" {
             "codepipeline:GetPipelineState",
             "codepipeline:StopPipelineExecution"
         ],
-        "Resource": "${aws_codepipeline.apply-pipeline.arn}"
-    }
+        "Resource": "${aws_codepipeline.apply-pipeline[0].arn}"
+    }%{ endif }
   ]
 }
 POLICY
@@ -315,6 +328,8 @@ POLICY
 }
 
 resource "aws_iam_policy" "apply-policy" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name = "${var.namespace}-apply-policy"
   tags = var.global_tags
 
@@ -399,13 +414,15 @@ resource "aws_iam_role_policy_attachment" "build-resource-policies" {
 }
 
 resource "aws_iam_role_policy_attachment" "apply-policy-attach" {
-  role       = aws_iam_role.apply-role.name
-  policy_arn = aws_iam_policy.apply-policy.arn
+  count = var.create_apply_pipeline ? 1 : 0
+
+  role       = aws_iam_role.apply-role[0].name
+  policy_arn = aws_iam_policy.apply-policy[0].arn
 }
 
 resource "aws_iam_role_policy_attachment" "apply-resource-policies" {
-  count      = length(var.resource_apply_policy_arns)
-  role       = aws_iam_role.apply-role.name
+  count      = var.create_apply_pipeline ? length(var.resource_apply_policy_arns) : 0
+  role       = aws_iam_role.apply-role[0].name
   policy_arn = var.resource_apply_policy_arns[count.index]
 }
 
@@ -433,11 +450,7 @@ resource "aws_cloudwatch_event_rule" "build-failure" {
       "FAULT",
       "CLIENT_ERROR"
     ],
-    "project-name": [
-      "${local.build_project_name_plan}",
-      "${local.build_project_name_drift}",
-      "${local.build_project_name_apply}"
-    ]
+    "project-name": ${jsonencode(local.build_project_names)}
   }
 }
 PATTERN

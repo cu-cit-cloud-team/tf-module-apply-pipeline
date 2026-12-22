@@ -1,6 +1,8 @@
 
 resource "aws_codepipeline" "apply-pipeline" {
-  name     = "${var.namespace}-apply-pipeline"
+  count = var.create_apply_pipeline ? 1 : 0
+
+  name     = local.apply_pipeline_name
   role_arn = aws_iam_role.codepipeline_role.arn
   tags     = var.global_tags
 
@@ -83,18 +85,24 @@ resource "aws_codepipeline" "apply-pipeline" {
 }
 
 resource "aws_cloudwatch_log_group" "build-plan" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name              = local.build_project_name_plan
   retention_in_days = var.log_retention_in_days
   tags              = var.global_tags
 }
 
 resource "aws_cloudwatch_log_group" "build-apply" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name              = local.build_project_name_apply
   retention_in_days = var.log_retention_in_days
   tags              = var.global_tags
 }
 
 resource "aws_codebuild_project" "build-plan" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name          = local.build_project_name_plan
   build_timeout = "10"
   service_role  = aws_iam_role.build-role.arn
@@ -140,9 +148,11 @@ resource "aws_codebuild_project" "build-plan" {
 }
 
 resource "aws_codebuild_project" "build-apply" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   name          = local.build_project_name_apply
   build_timeout = "10"
-  service_role  = aws_iam_role.apply-role.arn
+  service_role  = aws_iam_role.apply-role[0].arn
   tags              = var.global_tags
 
   artifacts {
@@ -187,14 +197,16 @@ resource "aws_codebuild_project" "build-apply" {
 #####################################################################
 
 resource "aws_codestarnotifications_notification_rule" "apply-pipeline-notify" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   detail_type    = "FULL"
   event_type_ids = [
     "codepipeline-pipeline-pipeline-execution-succeeded",
     "codepipeline-pipeline-pipeline-execution-started"
   ]
 
-  name     = "${aws_codepipeline.apply-pipeline.name}-notify-teams"
-  resource = aws_codepipeline.apply-pipeline.arn
+  name     = "${aws_codepipeline.apply-pipeline[0].name}-notify-teams"
+  resource = aws_codepipeline.apply-pipeline[0].arn
   tags     = var.global_tags
 
   target {
@@ -203,6 +215,8 @@ resource "aws_codestarnotifications_notification_rule" "apply-pipeline-notify" {
 }
 
 resource "aws_codestarnotifications_notification_rule" "apply-pipeline-alert" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   detail_type    = "FULL"
   event_type_ids = [
     "codepipeline-pipeline-pipeline-execution-failed",
@@ -211,8 +225,8 @@ resource "aws_codestarnotifications_notification_rule" "apply-pipeline-alert" {
     "codepipeline-pipeline-pipeline-execution-superseded",
   ]
 
-  name     = "${aws_codepipeline.apply-pipeline.name}-alert-teams"
-  resource = aws_codepipeline.apply-pipeline.arn
+  name     = "${aws_codepipeline.apply-pipeline[0].name}-alert-teams"
+  resource = aws_codepipeline.apply-pipeline[0].arn
   tags     = var.global_tags
 
   target {
@@ -224,21 +238,25 @@ resource "aws_codestarnotifications_notification_rule" "apply-pipeline-alert" {
 # so we add a custom CloudWatch Event Rule and Target
 
 resource "aws_cloudwatch_event_rule" "apply_pipeline_stopped" {
-  name        = "${aws_codepipeline.apply-pipeline.name}-stopped"
+  count = var.create_apply_pipeline ? 1 : 0
+
+  name        = "${aws_codepipeline.apply-pipeline[0].name}-stopped"
   description = "Notify when a CodePipeline execution is stopping or stopped"
 
   event_pattern = jsonencode({
     "source"      : ["aws.codepipeline"],
     "detail-type" : ["CodePipeline Pipeline Execution State Change"],
     "detail" : {
-      "pipeline" : [aws_codepipeline.apply-pipeline.name],
+      "pipeline" : [aws_codepipeline.apply-pipeline[0].name],
       "state"    : ["STOPPED"]
     }
   })
 }
 
 resource "aws_cloudwatch_event_target" "apply_pipeline_stopped" {
-  rule      = aws_cloudwatch_event_rule.apply_pipeline_stopped.name
+  count = var.create_apply_pipeline ? 1 : 0
+
+  rule      = aws_cloudwatch_event_rule.apply_pipeline_stopped[0].name
   target_id = "notify-topic"
   arn       = aws_sns_topic.notify-topic.arn
 

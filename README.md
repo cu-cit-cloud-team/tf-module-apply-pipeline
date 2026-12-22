@@ -10,14 +10,16 @@ Terraform module to create Terraform drift, plan, and apply CodePipelines.
 - IAM Policies and Roles to support the CodePipelines
 - Notifications of Pipeline/Build status sent to Teams
 
+The plan/apply pipeline is optional. See [Deploying Only the Drift Pipeline](#deploying-only-the-drift-pipeline).
+
 ## Creating Releases
 
 This module uses automated GitHub releases. To create a new release:
 
 1. Tag your commit with a semantic version:
    ```bash
-   git tag v4.0.2
-   git push origin v4.0.2
+   git tag v4.3.0
+   git push origin v4.3.0
    ```
 
 2. The GitHub Actions workflow will automatically:
@@ -35,6 +37,20 @@ Tag formats supported:
 - More documentation
 
 ## Change Log
+
+### 4.3.0
+- Add `create_apply_pipeline` variable (default `true`). Set it to `false` to deploy only the drift pipeline, skipping the plan/apply pipeline and the resources that support it.
+- `resource_apply_policy_arns` is now required only when `create_apply_pipeline` is `true`.
+- Add `moved` blocks so that existing plan/apply pipeline resources are not recreated when upgrading from earlier versions.
+- Document module inputs and outputs in the README.
+- Fix the "apply" step so that it applies the plan reviewed in the Approval stage. Previously, the saved plan was passed as `-state`, so a new plan was generated and automatically approved. As a result:
+  - The "apply" step fails with `Saved plan is stale` if the Terraform state changes after the plan is made. Run the pipeline again.
+  - The "plan" step now uses `TF_RECREATE_MISSING_LAMBDA_PACKAGE=true` so the saved plan includes building Lambda packages.
+  - The plan artifacts now include `.terraform.lock.hcl` and the `builds/` directory for use by the "apply" step.
+  - After upgrading, do not approve a pipeline execution that was planned by an earlier version. Run the pipeline again.
+- Fix the "plan" step so that it receives the result of the Terraform plan. As a result:
+  - The pipeline execution is stopped before the Approval stage if there are no changes, or only changes to ignored resources.
+  - The Plan stage fails if `terraform plan` fails. The errors are now shown in the build log.
 
 ### 4.2.1
 - Fix CodeBuild failure notification configuration.
@@ -111,20 +127,51 @@ Tag formats supported:
 ### 1.0.0
 - Initial release that is lacking in documentation and subtlety
 
-## Variables
+## Inputs
 
-See descriptions in `variables.tf`.
+### Required
+
+| Name | Description | Type |
+|------|-------------|------|
+| `namespace` | Prefix used for naming resources created by this module. | `string` |
+| `github_codestarconnections_connection_arn` | ARN of the CodeStar connection to GitHub.com that has read access to the repo named in `github_repo`. | `string` |
+| `github_repo` | GitHub repo holding the target Terraform configuration, e.g., `my-org/my-repo`. | `string` |
+| `terraform_version` | Terraform version required by the target resources, e.g., `1.5.5`. | `string` |
+| `terraform_state_bucket` | Name of the S3 bucket holding the Terraform remote state for the target resources. | `string` |
+| `terraform_state_key` | Key of the S3 object holding the Terraform remote state for the target resources. | `string` |
+| `resource_plan_policy_arns` | ARNs of IAM policies that support `terraform plan` on the target resources. Used by both the drift and plan/apply pipelines. | `list(string)` |
+| `resource_apply_policy_arns` | ARNs of IAM policies that support `terraform apply` on the target resources. Required only when `create_apply_pipeline` is `true`; otherwise ignored. | `list(string)` |
+
+### Optional
+
+| Name | Description | Type | Default |
+|------|-------------|------|---------|
+| `create_apply_pipeline` | Whether to deploy the plan/apply pipeline and its supporting resources. Set to `false` to deploy only the drift pipeline. | `bool` | `true` |
+| `git_branch` | Git branch or tag in the repo holding the target Terraform configuration. | `string` | `"main"` |
+| `resources_path` | Relative path of the target Terraform configuration in the repo. Include the trailing slash. | `string` | `"resources/"` |
+| `github_webhook_enabled` | Whether to run the plan/apply pipeline when commits are made to the target branch. Ignored when `create_apply_pipeline` is `false`. | `bool` | `false` |
+| `drift_cron` | EventBridge schedule expression (UTC) for when drift should be checked. | `string` | `"cron(0 12 * * ? *)"` |
+| `semantic_version` | Semantic version of the configuration using this module. Separates versions of the scripts this module deploys to S3. | `string` | `"v0.0.0"` |
+| `tf_log` | Value of the `TF_LOG` environment variable for Terraform operations, e.g., `"DEBUG"`. Not set when `null`. | `string` | `null` |
+| `log_retention_in_days` | Number of days to retain CodeBuild logs in CloudWatch. | `number` | `90` |
+| `expire_days` | Number of days after which pipeline sources and artifacts in S3 expire. | `number` | `180` |
+| `global_tags` | Tags to apply to all taggable resources. | `map` | `{}` |
+| `notify_topic_tags` | Additional tags for the SNS topic used for normal notifications. | `map(string)` | `{}` |
+| `alert_topic_tags` | Additional tags for the SNS topic used for alerts. | `map(string)` | `{}` |
 
 ## Outputs
 
-None.
+| Name | Description |
+|------|-------------|
+| `notifications_sns_topic_arn` | ARN of the SNS topic where normal CodePipeline and CodeBuild notifications are sent. |
+| `alerts_sns_topic_arn` | ARN of the SNS topic where abnormal CodePipeline and CodeBuild notifications are sent. |
 
 ## Example Use
 
 ```
 
 module "apply_pipeline" {
-  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v1.0.0"  
+  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.3.0"
   
   namespace = "tf-example"
   
@@ -150,3 +197,38 @@ module "apply_pipeline" {
 }
 
 ```
+
+### Deploying Only the Drift Pipeline
+
+Set `create_apply_pipeline = false` and omit `resource_apply_policy_arns`:
+
+```
+module "drift_pipeline" {
+  source = "github.com/cu-cit-cloud-team/tf-module-apply-pipeline.git?ref=v4.3.0"
+
+  create_apply_pipeline = false
+
+  namespace = "tf-example"
+
+  github_codestarconnections_connection_arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/abcdef123456"
+
+  terraform_version      = "1.0.10"
+  terraform_state_bucket = "my-tf-bucket"
+  terraform_state_key    = "prod/tf-example/resources/terraform.state"
+  github_repo            = "cu-cit-cloud-team/tf-example"
+  resource_plan_policy_arns = [
+    "arn:aws:iam::123456789012:policy/tf-example-plan-privs"
+  ]
+}
+```
+
+This skips the following:
+
+- the plan/apply CodePipeline and its notification rules
+- the plan and apply CodeBuild projects and their CloudWatch log groups
+- the apply IAM role and policy
+- the script used only by the plan step
+
+Resources shared with the drift pipeline (S3 bucket, SNS topics, and the pipeline and build IAM roles) are still created.
+
+**Setting this to `false` on an existing deployment destroys the resources listed above, including the plan and apply logs in CloudWatch.** Existing pipeline artifacts in S3 are kept until they expire after `expire_days` days.

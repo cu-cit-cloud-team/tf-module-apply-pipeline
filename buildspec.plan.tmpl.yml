@@ -2,7 +2,9 @@ version: 0.2
 
 env:
   variables:
-    TF_RECREATE_MISSING_LAMBDA_PACKAGE: false
+    # Must be true so that the saved plan includes building any Lambda packages
+    # needed by the apply step (terraform-aws-modules/lambda/aws)
+    TF_RECREATE_MISSING_LAMBDA_PACKAGE: true
     TF_IN_AUTOMATION: true
     %{ if tf_log != null }
     TF_LOG: ${tf_log}
@@ -36,7 +38,7 @@ phases:
       - |
         set +e
         /tmp/scripts/drift-check.sh
-        PLAN_EXIT=$?
+        export PLAN_EXIT=$?
         set -e
         /tmp/scripts/plan-post.sh
 
@@ -45,6 +47,9 @@ artifacts:
     - ${RESOURCES_PATH}*.txt
     - ${RESOURCES_PATH}*.json
     - ${RESOURCES_PATH}*.out
+    # Needed by the apply step
+    - ${RESOURCES_PATH}.terraform.lock.hcl
+    - ${RESOURCES_PATH}builds/**/*
 
 cache:
   paths:

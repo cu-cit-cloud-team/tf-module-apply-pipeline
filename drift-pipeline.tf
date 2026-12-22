@@ -222,7 +222,10 @@ resource "aws_s3_object" "drift_resource_count_script" {
   tags   = var.global_tags
 }
 
+# Used only by the "plan" step of the apply pipeline
 resource "aws_s3_object" "post_plan_script" {
+  count = var.create_apply_pipeline ? 1 : 0
+
   bucket = aws_s3_bucket.codepipeline_bucket.id
   key    = "${local.scripts_prefix}/plan-post.sh"
   source = local.plan_post_script_path

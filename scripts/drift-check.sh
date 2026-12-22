@@ -4,7 +4,8 @@
 # as defined in the .driftignore file.
 
 export TF_IN_AUTOMATION=true
-export TF_RECREATE_MISSING_LAMBDA_PACKAGE=false
+# Defaults to false for drift checks. The apply pipeline sets it to true.
+export TF_RECREATE_MISSING_LAMBDA_PACKAGE=${TF_RECREATE_MISSING_LAMBDA_PACKAGE:-false}
 export LOG_JSON_FILE=plan.log.json
 export ALL_RESOURCES_FILE=plan.all-resources.txt
 export DRIFTED_RESOURCES_FILE=plan.drifted-resources.txt
@@ -35,6 +36,9 @@ if [ $exitcode -eq 0 ]; then
 elif [ $exitcode -eq 1 ]; then
 
   msg="Error encountered while running Terraform drift check."
+  # The errors are in the JSON log, so print them to make them visible in the build log
+  jq -r 'select(."@level" == "error") | ."@message", (.diagnostic.detail // empty)' $LOG_JSON_FILE \
+    || cat $LOG_JSON_FILE
 
 elif [ $exitcode -eq 2 ]; then
 

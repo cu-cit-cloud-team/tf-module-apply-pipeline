@@ -63,14 +63,23 @@ variable "resource_plan_policy_arns" {
   description = "ARNs of IAM policies that support Terraform plan on the target resources"
 }
 
+variable "create_apply_pipeline" {
+  type        = bool
+  description = "Should the plan/apply pipeline and its supporting resources be deployed? Set to false to deploy only the drift pipeline."
+  default     = true
+}
+
+# The null default makes Terraform raise an error if this is omitted while
+# create_apply_pipeline is true.
 variable "resource_apply_policy_arns" {
-  type    = list(string)
-  description = "ARNs of IAM policies that support Terraform apply on the target resources"
+  type        = list(string)
+  description = "ARNs of IAM policies that support Terraform apply on the target resources; required when create_apply_pipeline is true, otherwise ignored"
+  default     = null
 }
 
 variable "github_webhook_enabled" {
   type        = bool
-  description = "Should the plan/apply pipeline be run when commits are made to the target branch?"
+  description = "Should the plan/apply pipeline be run when commits are made to the target branch? Ignored when create_apply_pipeline is false."
   default     = false
 }
 
